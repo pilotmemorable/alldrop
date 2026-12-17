@@ -9,6 +9,7 @@
       emptyOwner: 'Aynı ağda AllDrop açık başka bir cihaz aranıyor… Telefon ya da tablet bağlamak için aşağıdaki QR kodu okutun.',
       hintOwner: 'Bir cihaza dokunun ya da dosyaları üzerine sürükleyip bırakın.',
       hintGuest: 'Bir cihaza dokunun ve göndermek istediğiniz dosyaları seçin.',
+      httpWarn: 'Bu tarayıcı bağlantısı şifreli değil (Wi-Fi üzerinde düz HTTP). Yalnızca güvendiğiniz bir ağda kullanın; uygulamalar arası aktarım her zaman şifrelidir.',
       transfers: 'Aktarımlar', inbox: 'Size gelen dosyalar', zipAll: 'Tümünü ZIP indir', clear: 'Temizle',
       join: 'Telefon veya tablet bağlayın',
       joinSub: 'Uygulaması olmayan cihazlar (telefon, tablet, bilgisayar) hiçbir şey kurmadan tarayıcıdan bağlanır.',
@@ -73,6 +74,7 @@
       emptyOwner: 'Looking for other devices running AllDrop on this network… To connect a phone or tablet, scan the QR code below.',
       hintOwner: 'Tap a device, or drag and drop files onto it.',
       hintGuest: 'Tap a device and choose the files to send.',
+      httpWarn: 'This browser connection is not encrypted (plain HTTP over Wi-Fi). Use it only on a network you trust; app-to-app transfers are always encrypted.',
       transfers: 'Transfers', inbox: 'Files for you', zipAll: 'Download all (ZIP)', clear: 'Clear',
       join: 'Connect a phone or tablet',
       joinSub: 'Devices without the app (phones, tablets, computers) connect from the browser, nothing to install.',
@@ -187,7 +189,7 @@
   }
   function osLabel(os) { return t('os_' + (os || 'browser')); }
   function mediaType(name) {
-    return /\.(jpe?g|png|gif|webp|heic|heif|bmp|svg|mp4|mov|m4v|webm|mp3|m4a|aac|wav|ogg|pdf|txt)$/i.test(name || '');
+    return /\.(jpe?g|png|gif|webp|heic|heif|bmp|avif|mp4|mov|m4v|webm|ogv|mp3|m4a|aac|wav|ogg|oga|flac)$/i.test(name || '');
   }
 
   var ICON = {
@@ -321,6 +323,10 @@
     $('scanBtn').innerHTML = esc(S.host.scanning ? t('scanning') : t('scan'));
     renderDevices();
     $('hint').innerHTML = esc(owner && !S.host.mobile ? t('hintOwner') : t('hintGuest'));
+    // Guests reach this page over plain HTTP on the local network: say so.
+    var insecure = !owner && window.location.protocol === 'http:';
+    if (insecure) $('httpWarn').innerHTML = esc(t('httpWarn'));
+    show('httpWarn', insecure);
     renderTray();
     checkAutoSend();
     renderTransfers();

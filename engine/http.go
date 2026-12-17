@@ -38,11 +38,91 @@ func readJSON(r *http.Request, v interface{}) error {
 	return json.NewDecoder(io.LimitReader(r.Body, 8<<20)).Decode(v)
 }
 
+// uiCSP is the Content-Security-Policy for the web interface and the API.
+// The interface only loads its own files (app.js, style.css, icons) and talks
+// to its own origin. 'unsafe-inline' is allowed for styles only, because the
+// progress bars are drawn with inline style="width:…" attributes; scripts are
+// never allowed inline.
+const uiCSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
+	"img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; font-src 'self'; " +
+	"object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+
+// fileCSP is used for files a guest downloads or opens from its inbox: such a
+// response can never run scripts, load anything else or be framed.
+const fileCSP = "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'"
+
 func securityHeaders(w http.ResponseWriter) {
 	h := w.Header()
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Referrer-Policy", "no-referrer")
 	h.Set("X-Frame-Options", "DENY")
+	h.Set("Content-Security-Policy", uiCSP)
+	h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), bluetooth=(), hid=(), midi=(), display-capture=()")
+	h.Set("Cross-Origin-Opener-Policy", "same-origin")
+	h.Set("Cross-Origin-Resource-Policy", "same-origin")
+}
+
+// withSecurityHeaders adds the security headers to every response of h,
+// including all /api/ routes, before the route handler runs.
+func withSecurityHeaders(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		securityHeaders(w)
+		h.ServeHTTP(w, r)
+	})
+}
+
+// ---------- guest key brute-force protection ----------
+
+const (
+	guestMaxFails   = 10               // wrong guest keys allowed per IP …
+	guestFailWindow = 10 * time.Minute // … within this window
+	guestBlockFor   = 15 * time.Minute // then the IP is refused for this long
+	guestKeyTTL     = 24 * 3600        // seconds a browser stays joined (ad_k cookie)
+)
+
+type guestFail struct {
+	n     int
+	first time.Time
+	until time.Time
+}
+
+// guestBlockedLocked reports whether ip is temporarily refused. a.mu held.
+func (a *App) guestBlockedLocked(ip string, now time.Time) bool {
+	f := a.guestFails[ip]
+	return f != nil && now.Before(f.until)
+}
+
+// guestFailedLocked records a wrong guest key from ip. a.mu held.
+func (a *App) guestFailedLocked(ip string, now time.Time) {
+	if a.guestFails == nil {
+		a.guestFails = map[string]*guestFail{}
+	}
+	if len(a.guestFails) > 4096 { // keep memory bounded
+		for k, f := range a.guestFails {
+			if now.After(f.until) && now.Sub(f.first) > guestFailWindow {
+				delete(a.guestFails, k)
+			}
+		}
+	}
+	f := a.guestFails[ip]
+	if f == nil || now.Sub(f.first) > guestFailWindow {
+		f = &guestFail{first: now}
+		a.guestFails[ip] = f
+	}
+	f.n++
+	if f.n >= guestMaxFails {
+		f.until = now.Add(guestBlockFor)
+		f.n = 0
+		f.first = now
+	}
+}
+
+func clearGuestCookie(w http.ResponseWriter) {
+	http.SetCookie(w, &http.Cookie{Name: "ad_k", Value: "", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteStrictMode})
+}
+
+func setGuestCookie(w http.ResponseWriter, key string) {
+	http.SetCookie(w, &http.Cookie{Name: "ad_k", Value: key, Path: "/", MaxAge: guestKeyTTL, HttpOnly: true, SameSite: http.SameSiteStrictMode})
 }
 
 // ---------- auth ----------
@@ -76,7 +156,9 @@ func (a *App) auth(w http.ResponseWriter, r *http.Request, write bool) (*reqCtx,
 			return nil, false
 		}
 	}
-	if o := r.Header.Get("Origin"); o != "" && o != "http://"+r.Host && o != "null" {
+	// Only our own page may call the API. "null" (sandboxed frames, file://,
+	// data: URLs) is refused as well.
+	if o := r.Header.Get("Origin"); o != "" && o != "http://"+r.Host {
 		httpErr(w, 403, "bad origin")
 		return nil, false
 	}
@@ -87,20 +169,33 @@ func (a *App) auth(w http.ResponseWriter, r *http.Request, write bool) (*reqCtx,
 		return &reqCtx{owner: true, me: "local"}, true
 	}
 	k, err := r.Cookie("ad_k")
-	a.mu.Lock()
-	key := a.cfg.GuestKey
-	a.mu.Unlock()
-	if err != nil || subtle.ConstantTimeCompare([]byte(k.Value), []byte(key)) != 1 {
+	if err != nil || k.Value == "" {
 		httpErr(w, 401, "auth")
 		return nil, false
 	}
+	ip := remoteIP(r.RemoteAddr).String()
+	now := time.Now()
+	a.mu.Lock()
+	if a.guestBlockedLocked(ip, now) {
+		a.mu.Unlock()
+		httpErr(w, 429, "too many attempts")
+		return nil, false
+	}
+	if subtle.ConstantTimeCompare([]byte(k.Value), []byte(a.cfg.GuestKey)) != 1 {
+		a.guestFailedLocked(ip, now)
+		a.mu.Unlock()
+		clearGuestCookie(w) // a stale key (QR link renewed) only counts once
+		httpErr(w, 401, "auth")
+		return nil, false
+	}
+	a.mu.Unlock()
 	id := ""
 	if c, err := r.Cookie("ad_c"); err == nil && len(c.Value) == 16 {
 		id = c.Value
 	}
 	if id == "" {
 		id = randID(8)
-		http.SetCookie(w, &http.Cookie{Name: "ad_c", Value: id, Path: "/", MaxAge: 365 * 86400, HttpOnly: true, SameSite: http.SameSiteLaxMode})
+		http.SetCookie(w, &http.Cookie{Name: "ad_c", Value: id, Path: "/", MaxAge: 365 * 86400, HttpOnly: true, SameSite: http.SameSiteStrictMode})
 	}
 	a.mu.Lock()
 	c := a.clients[id]
@@ -132,7 +227,6 @@ func (a *App) uiHandler() http.Handler {
 	sub, _ := fs.Sub(webFS, "web")
 	static := http.FileServer(http.FS(sub))
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		securityHeaders(w)
 		if r.URL.Path == "/" || r.URL.Path == "/index.html" {
 			if ot := r.URL.Query().Get("ot"); ot != "" && ownerToken != "" {
 				if subtle.ConstantTimeCompare([]byte(ot), []byte(ownerToken)) == 1 {
@@ -142,11 +236,21 @@ func (a *App) uiHandler() http.Handler {
 				return
 			}
 			if k := r.URL.Query().Get("k"); k != "" {
+				ip := remoteIP(r.RemoteAddr).String()
+				now := time.Now()
 				a.mu.Lock()
+				if a.guestBlockedLocked(ip, now) {
+					a.mu.Unlock()
+					http.Error(w, "Too many attempts. Try again later.", http.StatusTooManyRequests)
+					return
+				}
 				valid := subtle.ConstantTimeCompare([]byte(k), []byte(a.cfg.GuestKey)) == 1
+				if !valid {
+					a.guestFailedLocked(ip, now)
+				}
 				a.mu.Unlock()
 				if valid {
-					http.SetCookie(w, &http.Cookie{Name: "ad_k", Value: k, Path: "/", MaxAge: 30 * 86400, HttpOnly: true, SameSite: http.SameSiteLaxMode})
+					setGuestCookie(w, k)
 					http.Redirect(w, r, "/", http.StatusFound)
 					return
 				}
@@ -210,7 +314,7 @@ func (a *App) uiHandler() http.Handler {
 	mux.HandleFunc("/api/quit", a.apiQuit)
 	mux.HandleFunc("/api/win/firewall", a.apiFirewall)
 	mux.HandleFunc("/api/win/sendto", a.apiSendTo)
-	return mux
+	return withSecurityHeaders(mux)
 }
 
 func (a *App) peerHandler() http.Handler {

@@ -13,11 +13,17 @@ on:
         required: false
         default: ''
 
+# Least privilege: jobs only read the repository; the final "release" job
+# alone gets write access to create the GitHub Release.
 permissions:
-  contents: write
+  contents: read
 
 env:
-  GO_VERSION: '1.20.14'   # last Go that supports Windows 7/8 and macOS 10.13+
+  # Pinned on purpose: 1.20.x is the last Go that supports Windows 7/8 and
+  # macOS 10.13+. It no longer gets security fixes; moving to a supported Go
+  # (1.21+ needs Windows 10 / macOS 10.15, 1.23+ needs macOS 11) means
+  # dropping those systems or shipping a separate "legacy" build.
+  GO_VERSION: '1.20.14'
   RELEASE_TAG: ${{ github.event.inputs.tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
 
 concurrency:
@@ -116,6 +122,12 @@ jobs:
           AD_KEY_ALIAS: ${{ secrets.AD_KEY_ALIAS }}
           AD_KEY_PASSWORD: ${{ secrets.AD_KEY_PASSWORD }}
         run: |
+          if [ -z "$AD_KEYSTORE" ]; then
+            # No release key in the repository secrets yet: build a test APK
+            # with the debug key, but say so loudly (Play Store refuses it).
+            echo "::warning::AD_KEYSTORE_B64 secret is not set - the APK is signed with the DEBUG key (not for Play Store)."
+            export AD_ALLOW_DEBUG_SIGNING=true
+          fi
           cd android
           chmod +x gradlew
           ./gradlew --no-daemon assembleRelease
@@ -130,6 +142,8 @@ jobs:
     if: github.ref_type == 'tag' || github.event.inputs.tag
     needs: [desktop, macos, android]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:

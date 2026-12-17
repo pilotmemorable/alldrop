@@ -19,7 +19,9 @@ import android.provider.DocumentsContract;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.view.Gravity;
+import android.os.Environment;
 import android.view.View;
+import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.MimeTypeMap;
 import android.webkit.ValueCallback;
@@ -61,6 +63,9 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // Block screenshots, screen recording and the recent-apps thumbnail:
+        // the screen shows device names, QR join links and received files.
+        getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE);
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.rgb(242, 244, 248));
         web = new WebView(this);
@@ -87,8 +92,17 @@ public class MainActivity extends Activity {
             @SuppressWarnings("deprecation")
             public boolean shouldOverrideUrlLoading(WebView view, String url) {
                 if (url.startsWith("http://127.0.0.1:")) return false;
+                // Only real web links leave the app; intent:, file:, content:,
+                // javascript: and other schemes are dropped.
+                Uri u = Uri.parse(url);
+                String scheme = u.getScheme() == null ? "" : u.getScheme().toLowerCase(java.util.Locale.ROOT);
+                if (!scheme.equals("http") && !scheme.equals("https")) return true;
                 try {
-                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+                    Intent view = new Intent(Intent.ACTION_VIEW, u);
+                    view.addCategory(Intent.CATEGORY_BROWSABLE);
+                    view.setComponent(null);
+                    view.setSelector(null);
+                    startActivity(view);
                 } catch (Exception ignored) {
                 }
                 return true;
@@ -493,6 +507,33 @@ public class MainActivity extends Activity {
         }
     }
 
+    /**
+     * Returns the canonical path of p when it is an existing file inside one of
+     * the folders AllDrop saves received files to, otherwise null. Symlinks and
+     * "../" are resolved first, so they cannot escape the folder.
+     */
+    private String receivedFile(String p) {
+        if (p == null || p.isEmpty()) return null;
+        try {
+            File f = new File(p).getCanonicalFile();
+            if (!f.isFile()) return null;
+            String fp = f.getPath();
+            List<File> roots = new ArrayList<>();
+            roots.add(Engine.downloadDir(this));
+            roots.add(new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "AllDrop"));
+            File ext = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+            if (ext != null) roots.add(new File(ext, "AllDrop"));
+            roots.add(new File(getFilesDir(), "Received"));
+            for (File r : roots) {
+                if (r == null) continue;
+                String rp = r.getCanonicalPath();
+                if (fp.startsWith(rp + File.separator)) return fp;
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
+    }
+
     private final class Bridge {
         /** Native pickers: "files" (several), "folder" (whole folder) or "media" (photos and videos). */
         @JavascriptInterface
@@ -520,7 +561,19 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
-        public void openFile(final String path) {
+        public void openFile(final String rawPath) {
+            // The page may only open files AllDrop itself received (same rule
+            // as iOS WebViewController: inside our own downloads folder).
+            final String path = receivedFile(rawPath);
+            if (path == null) {
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        Toast.makeText(MainActivity.this, R.string.no_viewer, Toast.LENGTH_SHORT).show();
+                    }
+                });
+                return;
+            }
             String ext = MimeTypeMap.getFileExtensionFromUrl(Uri.fromFile(new File(path)).toString());
             final String mime = ext == null ? null : MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext.toLowerCase());
             MediaScannerConnection.scanFile(MainActivity.this, new String[]{path}, null, new MediaScannerConnection.OnScanCompletedListener() {

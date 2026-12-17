@@ -12,6 +12,13 @@
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
 
+    <!--
+      usesCleartextTraffic stays "true" only for Android 5-6 (API 21-23), which
+      ignore networkSecurityConfig: the Java side must reach the engine on
+      http://127.0.0.1 there. The app's Java code talks to nothing but
+      127.0.0.1; device-to-device traffic is mutual TLS inside the Go engine.
+      On Android 7+ network_security_config.xml allows cleartext to loopback only.
+    -->
     <application
         android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher"

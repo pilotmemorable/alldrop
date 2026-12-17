@@ -12,6 +12,10 @@ on:
         required: false
         default: '1.1.3'
 
+# Least privilege: this workflow only needs to read the repository.
+permissions:
+  contents: read
+
 jobs:
   listing:
     runs-on: ubuntu-latest

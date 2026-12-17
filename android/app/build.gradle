@@ -3,9 +3,31 @@ plugins {
 }
 
 // Release signing: set these environment variables (or gradle properties) to
-// sign with your own key. Without them the release APK is signed with the
-// debug key, which is fine for installing directly on phones.
-def ks = System.getenv('AD_KEYSTORE') ?: project.findProperty('AD_KEYSTORE')
+// sign with your own key: AD_KEYSTORE, AD_KEYSTORE_PASSWORD, AD_KEY_ALIAS,
+// AD_KEY_PASSWORD. A release build never falls back to the public debug key
+// silently: without a key it stops, unless AD_ALLOW_DEBUG_SIGNING=true is set
+// on purpose (local test builds, CI before the key secret exists).
+def adProp = { String n -> System.getenv(n) ?: project.findProperty(n) }
+def ks = adProp('AD_KEYSTORE')
+def allowDebugSigning = (adProp('AD_ALLOW_DEBUG_SIGNING') ?: 'false').toString().toBoolean()
+
+gradle.taskGraph.whenReady { graph ->
+    def releaseTask = graph.allTasks.any { t ->
+        def n = t.name.toLowerCase()
+        n.contains('release') && (n.startsWith('assemble') || n.startsWith('bundle') || n.startsWith('package'))
+    }
+    if (!releaseTask) return
+    if (ks) {
+        if (!file(ks).isFile()) throw new GradleException("AD_KEYSTORE points to a missing file: " + ks)
+        ['AD_KEYSTORE_PASSWORD', 'AD_KEY_ALIAS', 'AD_KEY_PASSWORD'].each { n ->
+            if (!adProp(n)) throw new GradleException(n + " is not set (needed with AD_KEYSTORE)")
+        }
+    } else if (!allowDebugSigning) {
+        throw new GradleException("Release signing key is missing: set AD_KEYSTORE, AD_KEYSTORE_PASSWORD, AD_KEY_ALIAS and AD_KEY_PASSWORD (or AD_ALLOW_DEBUG_SIGNING=true for a test build signed with the debug key).")
+    } else {
+        logger.warn("WARNING: release APK is signed with the DEBUG key (AD_ALLOW_DEBUG_SIGNING=true). Not for Play Store.")
+    }
+}
 
 android {
     namespace 'app.alldrop.android'
@@ -23,9 +45,9 @@ android {
         release {
             if (ks) {
                 storeFile file(ks)
-                storePassword System.getenv('AD_KEYSTORE_PASSWORD') ?: project.findProperty('AD_KEYSTORE_PASSWORD')
-                keyAlias System.getenv('AD_KEY_ALIAS') ?: project.findProperty('AD_KEY_ALIAS')
-                keyPassword System.getenv('AD_KEY_PASSWORD') ?: project.findProperty('AD_KEY_PASSWORD')
+                storePassword adProp('AD_KEYSTORE_PASSWORD')
+                keyAlias adProp('AD_KEY_ALIAS')
+                keyPassword adProp('AD_KEY_PASSWORD')
             }
         }
     }
@@ -33,7 +55,7 @@ android {
     buildTypes {
         release {
             minifyEnabled false
-            signingConfig ks ? signingConfigs.release : signingConfigs.debug
+            signingConfig ks ? signingConfigs.release : (allowDebugSigning ? signingConfigs.debug : null)
         }
     }
 

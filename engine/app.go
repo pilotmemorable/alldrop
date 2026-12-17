@@ -152,6 +152,7 @@ type App struct {
 
 	probing       map[string]bool
 	lastOwnerPoll time.Time
+	guestFails    map[string]*guestFail // wrong guest keys per IP (brute-force guard)
 	lastAutoOpen  time.Time
 	dirOK         bool
 	udp           net.PacketConn

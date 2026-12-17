@@ -13,3 +13,16 @@ ios/Frameworks/
 # Icon sources are kept in the AIRDROP folder
 assets/*
 !assets/mac-1024.png
+
+# Cyber Memorable · Web öncesi proje kontrol · 2026-12-15
+.env
+.env.*
+*.pem
+*.p12
+*.p8
+*.jks
+*.keystore
+service-account*.json
+!.env.example
+!.env.sample
+!.env.template

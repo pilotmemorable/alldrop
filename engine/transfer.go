@@ -340,7 +340,7 @@ func (a *App) peerOfferFor(r *http.Request) *Offer {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	o := a.offers[q.Get("id")]
-	if o == nil || o.Secret != q.Get("secret") || o.SenderKey == "" || o.SenderKey != senderID(r) {
+	if o == nil || !secretEqual(o.Secret, q.Get("secret")) || o.SenderKey == "" || !secretEqual(o.SenderKey, senderID(r)) {
 		return nil
 	}
 	return o
@@ -898,15 +898,22 @@ func (a *App) serveInboxFile(w http.ResponseWriter, r *http.Request, me string) 
 	}
 	defer f.Close()
 	name := filepath.Base(it.Name)
-	kind := "attachment"
+	// A received file is untrusted. It may only be shown in the browser when
+	// it is a plain image, video or audio file; everything else (HTML, SVG,
+	// XHTML, JavaScript, PDF …) is always a download, so it can never run as a
+	// page on this origin.
+	kind, ctype := "attachment", "application/octet-stream"
 	if r.URL.Query().Get("inline") == "1" {
-		kind = "inline"
+		if ct, ok := inlineMIME(name); ok {
+			kind, ctype = "inline", ct
+		}
 	}
-	w.Header().Set("Content-Disposition", contentDisposition(kind, name))
-	if kind == "attachment" {
-		w.Header().Set("Content-Type", "application/octet-stream")
-	}
-	w.Header().Set("Cache-Control", "no-store")
+	h := w.Header()
+	h.Set("Content-Disposition", contentDisposition(kind, name))
+	h.Set("Content-Type", ctype)
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Content-Security-Policy", fileCSP)
+	h.Set("Cache-Control", "no-store")
 	http.ServeContent(w, r, name, it.Created, f)
 }
 
@@ -953,4 +960,43 @@ func (a *App) serveInboxZip(w http.ResponseWriter, r *http.Request, me string) {
 		}
 	}
 	zw.Close()
+}
+
+// inlineMIMETypes is the strict allowlist of file types that a guest's browser
+// may display inline. text/html, image/svg+xml, application/xhtml+xml,
+// text/javascript and friends are deliberately absent.
+var inlineMIMETypes = map[string]string{
+	".jpg":  "image/jpeg",
+	".jpeg": "image/jpeg",
+	".png":  "image/png",
+	".gif":  "image/gif",
+	".webp": "image/webp",
+	".bmp":  "image/bmp",
+	".heic": "image/heic",
+	".heif": "image/heif",
+	".avif": "image/avif",
+	".mp4":  "video/mp4",
+	".m4v":  "video/x-m4v",
+	".mov":  "video/quicktime",
+	".webm": "video/webm",
+	".ogv":  "video/ogg",
+	".mp3":  "audio/mpeg",
+	".m4a":  "audio/mp4",
+	".aac":  "audio/aac",
+	".wav":  "audio/wav",
+	".ogg":  "audio/ogg",
+	".oga":  "audio/ogg",
+	".flac": "audio/flac",
+}
+
+// inlineMIME returns the Content-Type to show name inline with, and false when
+// the file must be downloaded instead.
+func inlineMIME(name string) (string, bool) {
+	ct, ok := inlineMIMETypes[strings.ToLower(filepath.Ext(name))]
+	return ct, ok
+}
+
+// secretEqual compares two secrets in constant time.
+func secretEqual(a, b string) bool {
+	return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
 }

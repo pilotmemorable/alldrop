@@ -101,6 +101,26 @@ the correct one. `go vet ./...` is clean.
   notable post-1.20 `net/http` CVEs. For modern-only OSes a parallel build with
   the latest Go toolchain is recommended to pick up current stdlib fixes.
 
+- **Browser guests use plain HTTP** on the local network (QR link
+  `http://<ip>:45454/?k=…`). Serving the guest page over HTTPS would need a
+  self-signed certificate, which every phone browser shows as a full-page
+  security error, so it is not used. Instead: the page shows a "not encrypted"
+  warning to guests, the `ad_k` cookie is HttpOnly, SameSite=Strict and lives
+  24 hours, wrong guest keys are rate-limited per IP (10 per 10 minutes, then a
+  15-minute block), and the QR link can be renewed in Settings. App-to-app
+  transfers are always mutual TLS.
+- **Web hardening (AD-4):** every web/API response carries
+  `Content-Security-Policy` (scripts only from the app itself), `X-Frame-Options`,
+  `nosniff`, `Referrer-Policy`, `Permissions-Policy` and COOP/CORP headers;
+  `Origin: null` is refused. Received files open inline only when they are
+  images, video or audio (strict allowlist); HTML, SVG, XHTML, JavaScript, PDF
+  and everything else are always downloaded as `application/octet-stream`.
+  Transfer secrets are compared in constant time.
+- **Android:** `FLAG_SECURE` blocks screenshots / screen recording, links leave
+  the app only for http/https, the page can only open files inside AllDrop's
+  own receive folders, and release builds refuse to fall back to the debug
+  signing key unless `AD_ALLOW_DEBUG_SIGNING=true` is set on purpose.
+
 ## Reporting a vulnerability
 
 Open a private security advisory on the GitHub repository, or an issue for
