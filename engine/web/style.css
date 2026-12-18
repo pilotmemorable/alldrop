@@ -301,3 +301,413 @@ input[type=text] {
 /* nine download rows: keep the panel compact so the buttons stay in view */
 .dl-list { gap: 6px; margin: 8px 0; }
 .dl-row { padding: 6px 12px; }
+
+/* ========== AllDrop Animated Vault ("Kasa") UI ========== */
+.vault-splash {
+  position: fixed; left: 0; top: 0; right: 0; bottom: 0;
+  z-index: 60;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  -webkit-perspective: 1000px;
+  perspective: 1000px;
+  cursor: pointer;
+  opacity: 1;
+  transition: opacity .36s ease;
+}
+.vault-splash.is-done { opacity: 0; pointer-events: none; }
+.vs-backdrop {
+  position: absolute; left: 0; top: 0; right: 0; bottom: 0;
+  background: radial-gradient(circle at 50% 44%, #152542 0%, #0a1120 55%, #050810 100%);
+  transition: background .45s ease, opacity .45s ease;
+}
+.vault-splash.is-unlocked .vs-backdrop {
+  background: radial-gradient(circle at 50% 44%, #0d3b32 0%, #07191d 55%, #04090e 100%);
+}
+.vault-splash.is-opening .vs-backdrop { opacity: 0; }
+.vs-stage {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  transition: transform .56s cubic-bezier(.22, .85, .28, 1), opacity .48s ease;
+}
+.vault-splash.is-opening .vs-stage {
+  -webkit-transform: scale(2.35) translateZ(140px);
+  transform: scale(2.35) translateZ(140px);
+  opacity: 0;
+}
+.vs-brand {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: .04em;
+  color: #eaf2ff;
+  margin-bottom: 18px;
+  text-shadow: 0 2px 16px rgba(10, 124, 255, .45);
+}
+.vs-status {
+  margin-top: 20px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #9ec5ff;
+  letter-spacing: .01em;
+  transition: color .25s ease;
+}
+.vault-splash.is-unlocked .vs-status { color: #34d399; }
+.vs-skip {
+  margin-top: 10px;
+  font-size: 12px;
+  color: rgba(190, 210, 238, .55);
+}
+
+/* Vault emblem core */
+.ad-vault {
+  position: relative;
+  width: 200px;
+  height: 200px;
+  margin: 0 auto;
+  border-radius: 50%;
+  background: radial-gradient(circle at 38% 30%, #1c283d 0%, #0d1424 72%, #070b14 100%);
+  overflow: hidden;
+  -webkit-transform: translateZ(0);
+  transform: translateZ(0);
+  box-shadow: 0 16px 38px rgba(4, 10, 24, .52), 0 0 0 1px rgba(96, 165, 250, .18);
+  transition: box-shadow .35s ease, transform .4s cubic-bezier(.22, 1, .36, 1);
+}
+.ad-vault-lg { width: 228px; height: 228px; }
+.ad-vault-md { width: 196px; height: 196px; }
+.ad-vault-sm { width: 138px; height: 138px; }
+
+.ad-v-aura {
+  position: absolute; left: 8%; top: 8%; right: 8%; bottom: 8%;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(10, 124, 255, .36) 0%, rgba(10, 124, 255, 0) 70%);
+  -webkit-animation: adVaultBreathe 3.2s ease-in-out infinite;
+  animation: adVaultBreathe 3.2s ease-in-out infinite;
+  pointer-events: none;
+}
+
+/* Dimensional portal revealed when double blast doors split open */
+.ad-v-portal {
+  position: absolute; left: 0; top: 0; right: 0; bottom: 0;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 50%, #a7f3d0 0%, #10b981 30%, #0a7cff 66%, #061326 100%);
+  opacity: 0;
+  -webkit-transform: scale(.55);
+  transform: scale(.55);
+  transition: opacity .38s ease, transform .58s cubic-bezier(.16, 1, .3, 1);
+  pointer-events: none;
+}
+.ad-v-portal-core {
+  position: absolute; left: 26%; top: 26%; right: 26%; bottom: 26%;
+  border-radius: 50%;
+  background: radial-gradient(circle, #ffffff 0%, #6ee7b7 45%, rgba(16, 185, 129, 0) 78%);
+  filter: blur(4px);
+}
+.ad-v-portal-ring {
+  position: absolute; left: 16%; top: 16%; right: 16%; bottom: 16%;
+  border-radius: 50%;
+  border: 2px solid rgba(167, 243, 208, .75);
+}
+.ad-v-portal-ring.r2 {
+  left: 30%; top: 30%; right: 30%; bottom: 30%;
+  border-color: rgba(147, 197, 253, .85);
+}
+.ad-v-portal-rays {
+  position: absolute; left: -10%; top: -10%; right: -10%; bottom: -10%;
+  background: repeating-conic-gradient(from 0deg, rgba(255, 255, 255, .24) 0deg 8deg, rgba(255, 255, 255, 0) 8deg 30deg);
+  -webkit-animation: adOrbitCW 8s linear infinite;
+  animation: adOrbitCW 8s linear infinite;
+}
+
+/* Dual-leaf armoured blast doors */
+.ad-v-doors {
+  position: absolute; left: 0; top: 0; right: 0; bottom: 0;
+  border-radius: 50%;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 2;
+}
+.ad-v-door {
+  position: absolute; top: 0; bottom: 0; width: 51%;
+  background: linear-gradient(135deg, #1b273b 0%, #0e1625 58%, #070b14 100%);
+  opacity: 0;
+  transition: transform .54s cubic-bezier(.2, .9, .24, 1), opacity .18s ease;
+}
+.ad-v-door-l {
+  left: 0;
+  border-right: 2px solid rgba(52, 211, 153, .55);
+  box-shadow: inset -8px 0 18px rgba(0, 0, 0, .55);
+}
+.ad-v-door-r {
+  right: 0;
+  border-left: 2px solid rgba(52, 211, 153, .55);
+  box-shadow: inset 8px 0 18px rgba(0, 0, 0, .55);
+}
+
+/* Main SVG dial */
+.ad-v-svg {
+  position: relative;
+  z-index: 3;
+  display: block;
+  width: 100%;
+  height: 100%;
+  transition: opacity .34s ease, transform .46s cubic-bezier(.2, .9, .24, 1);
+}
+.ad-v-chassis { stroke: #2c3e5a; stroke-width: 2; }
+.ad-v-rim { fill: none; stroke: rgba(148, 184, 232, .22); stroke-width: 1.5; }
+.ad-v-bolt {
+  fill: #64748b;
+  stroke: #cbd5e1;
+  stroke-width: .7;
+  transition: transform .32s cubic-bezier(.22, 1, .36, 1), fill .28s ease;
+}
+.ad-v-orbit {
+  -webkit-transform-origin: 110px 110px;
+  transform-origin: 110px 110px;
+  transition: transform .42s cubic-bezier(.22, 1.15, .36, 1);
+}
+.ad-v-tick {
+  stroke: rgba(148, 184, 232, .35);
+  stroke-width: 1.2;
+  stroke-linecap: round;
+}
+.ad-v-tick.major { stroke: rgba(96, 175, 255, .75); stroke-width: 2; }
+.ad-v-track {
+  fill: none;
+  stroke: rgba(148, 163, 184, .16);
+  stroke-width: 6.5;
+}
+.ad-v-seg {
+  fill: none;
+  stroke: rgba(46, 142, 243, .18);
+  stroke-width: 6.5;
+  stroke-linecap: round;
+  transition: stroke .24s ease, filter .24s ease;
+}
+.ad-v-seg.on {
+  stroke: #2e8ef3;
+  filter: drop-shadow(0 0 5px rgba(10, 124, 255, .85));
+}
+.ad-v-rotor-wrap {
+  -webkit-transform-origin: 110px 110px;
+  transform-origin: 110px 110px;
+  transition: transform .44s cubic-bezier(.22, 1.22, .36, 1);
+}
+.ad-v-rotor {
+  -webkit-transform-origin: 110px 110px;
+  transform-origin: 110px 110px;
+  -webkit-animation: adOrbitCW 26s linear infinite;
+  animation: adOrbitCW 26s linear infinite;
+}
+.ad-v-inner-ring {
+  fill: rgba(11, 18, 32, .85);
+  stroke: rgba(56, 160, 255, .34);
+  stroke-width: 1.6;
+}
+.ad-v-inner-dash {
+  fill: none;
+  stroke: rgba(56, 189, 248, .35);
+  stroke-width: 1.6;
+  stroke-dasharray: 6 8;
+}
+.ad-v-spoke { fill: #52637d; stroke: #94a3b8; stroke-width: .7; }
+.ad-v-rivet { fill: #cbd5e1; stroke: #334155; stroke-width: 1.2; }
+.ad-v-hub {
+  -webkit-transform-origin: 110px 110px;
+  transform-origin: 110px 110px;
+}
+.ad-v-hub.pulse {
+  -webkit-animation: adHubPulse .36s cubic-bezier(.22, 1.3, .36, 1);
+  animation: adHubPulse .36s cubic-bezier(.22, 1.3, .36, 1);
+}
+.ad-v-hub-bg { stroke: rgba(56, 160, 255, .45); stroke-width: 1.5; }
+.ad-v-hub-glow {
+  fill: none;
+  stroke: rgba(10, 124, 255, .65);
+  stroke-width: 2;
+  transition: stroke .28s ease;
+}
+
+/* Checking state */
+.ad-vault.is-checking .ad-v-rotor {
+  -webkit-animation: adOrbitCW 1.1s linear infinite;
+  animation: adOrbitCW 1.1s linear infinite;
+}
+.ad-vault.is-checking .ad-v-seg.on { stroke: #38bdf8; }
+
+/* Error state: crimson flash + mechanical jam shake */
+.ad-vault.is-error {
+  box-shadow: 0 12px 34px rgba(239, 68, 68, .42), 0 0 0 2px rgba(239, 68, 68, .75);
+  -webkit-animation: adVaultJam .46s ease-in-out;
+  animation: adVaultJam .46s ease-in-out;
+}
+.ad-vault.is-error .ad-v-seg { stroke: #ef4444; filter: drop-shadow(0 0 6px rgba(239, 68, 68, .9)); }
+.ad-vault.is-error .ad-v-hub-glow,
+.ad-vault.is-error .ad-v-inner-ring { stroke: #ef4444; }
+.ad-vault.is-error .ad-v-bolt { fill: #ef4444; }
+
+/* Unlocked state: emerald green ignition + locking bolts retract */
+.ad-vault.is-unlocked {
+  box-shadow: 0 16px 46px rgba(16, 185, 129, .55), 0 0 0 2px rgba(52, 211, 153, .85);
+}
+.ad-vault.is-unlocked .ad-v-aura {
+  background: radial-gradient(circle, rgba(16, 185, 129, .55) 0%, rgba(16, 185, 129, 0) 70%);
+}
+.ad-vault.is-unlocked .ad-v-seg {
+  stroke: #10b981;
+  filter: drop-shadow(0 0 7px rgba(52, 211, 153, .95));
+}
+.ad-vault.is-unlocked .ad-v-hub-glow,
+.ad-vault.is-unlocked .ad-v-inner-ring { stroke: #34d399; }
+.ad-vault.is-unlocked .ad-v-tick.major { stroke: #6ee7b7; }
+.ad-vault.is-unlocked .ad-v-bolt {
+  fill: #34d399;
+  -webkit-transform: translateY(10px);
+  transform: translateY(10px);
+}
+
+/* Opening state: doors split apart + dimensional emerald-blue portal bursts forward */
+.ad-vault.is-opening .ad-v-portal {
+  opacity: 1;
+  -webkit-transform: scale(1.15);
+  transform: scale(1.15);
+}
+.ad-vault.is-opening .ad-v-door { opacity: 1; }
+.ad-vault.is-opening .ad-v-door-l {
+  -webkit-transform: translateX(-86%);
+  transform: translateX(-86%);
+}
+.ad-vault.is-opening .ad-v-door-r {
+  -webkit-transform: translateX(86%);
+  transform: translateX(86%);
+}
+.ad-vault.is-opening .ad-v-svg {
+  opacity: 0;
+  -webkit-transform: scale(1.26);
+  transform: scale(1.26);
+}
+
+/* Code modal 6 interactive digit boxes + vault stage */
+.ad-otp-wrap {
+  position: relative;
+  width: 100%;
+  max-width: 312px;
+  margin: 14px auto 6px;
+}
+.ad-otp-boxes {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.ad-otp-box {
+  width: 44px;
+  height: 52px;
+  border-radius: 12px;
+  border: 2px solid #d5dbe6;
+  background: #f8fafd;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 24px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #12161c;
+  transition: border-color .18s ease, box-shadow .18s ease, transform .18s ease, background .18s ease, color .18s ease;
+}
+.ad-otp-box.active {
+  border-color: #0a7cff;
+  box-shadow: 0 0 0 3px rgba(10, 124, 255, .18);
+  background: #ffffff;
+}
+.ad-otp-box.filled {
+  border-color: #2e8ef3;
+  background: #eef6ff;
+  -webkit-transform: translateY(-2px);
+  transform: translateY(-2px);
+}
+.ad-otp-wrap.is-error .ad-otp-box {
+  border-color: #ef4444;
+  background: #fef2f2;
+  color: #dc2626;
+  box-shadow: 0 0 0 3px rgba(239, 68, 68, .18);
+}
+.ad-otp-wrap.is-unlocked .ad-otp-box {
+  border-color: #10b981;
+  background: #ecfdf5;
+  color: #059669;
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, .24);
+}
+.ad-otp-real {
+  position: absolute;
+  left: 0; top: 0; width: 100%; height: 100%;
+  opacity: 0;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  background: transparent;
+  color: transparent;
+  caret-color: transparent;
+  font-size: 24px;
+  cursor: text;
+}
+.ad-vault-stage {
+  margin: 12px auto 6px;
+  display: flex;
+  justify-content: center;
+}
+.sheet.vault-zoom-out {
+  transition: transform .52s cubic-bezier(.2, .85, .28, 1), opacity .46s ease;
+  -webkit-transform: scale(1.12);
+  transform: scale(1.12);
+  opacity: 0;
+}
+.ad-lock-vault {
+  margin: 0 auto 14px;
+  display: flex;
+  justify-content: center;
+}
+
+@-webkit-keyframes adOrbitCW { from { -webkit-transform: rotate(0deg); } to { -webkit-transform: rotate(360deg); } }
+@keyframes adOrbitCW { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+@-webkit-keyframes adVaultBreathe { 0%, 100% { opacity: .55; -webkit-transform: scale(.96); } 50% { opacity: 1; -webkit-transform: scale(1.06); } }
+@keyframes adVaultBreathe { 0%, 100% { opacity: .55; transform: scale(.96); } 50% { opacity: 1; transform: scale(1.06); } }
+@-webkit-keyframes adHubPulse { 0% { -webkit-transform: scale(1); } 45% { -webkit-transform: scale(1.1); } 100% { -webkit-transform: scale(1); } }
+@keyframes adHubPulse { 0% { transform: scale(1); } 45% { transform: scale(1.1); } 100% { transform: scale(1); } }
+@-webkit-keyframes adVaultJam {
+  0%, 100% { -webkit-transform: translateX(0); }
+  20% { -webkit-transform: translateX(-8px) rotate(-3deg); }
+  45% { -webkit-transform: translateX(8px) rotate(3deg); }
+  70% { -webkit-transform: translateX(-5px) rotate(-1.5deg); }
+  88% { -webkit-transform: translateX(4px) rotate(1deg); }
+}
+@keyframes adVaultJam {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-8px) rotate(-3deg); }
+  45% { transform: translateX(8px) rotate(3deg); }
+  70% { transform: translateX(-5px) rotate(-1.5deg); }
+  88% { transform: translateX(4px) rotate(1deg); }
+}
+
+@media (prefers-color-scheme: dark) {
+  .ad-otp-box { background: #1a212e; border-color: #2f3a4d; color: #eef3fa; }
+  .ad-otp-box.active { background: #1e2838; border-color: #38a0ff; }
+  .ad-otp-box.filled { background: #152842; border-color: #38a0ff; }
+  .ad-otp-wrap.is-error .ad-otp-box { background: #36171d; border-color: #ef4444; color: #fca5a5; }
+  .ad-otp-wrap.is-unlocked .ad-otp-box { background: #103227; border-color: #10b981; color: #6ee7b7; }
+}
+
+@media (max-width: 400px) {
+  .ad-otp-box { width: 40px; height: 48px; font-size: 21px; }
+  .ad-vault-md { width: 176px; height: 176px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vault-splash { display: none !important; }
+  .ad-v-rotor, .ad-v-aura, .ad-v-portal-rays { -webkit-animation: none !important; animation: none !important; }
+  .ad-vault, .ad-v-orbit, .ad-v-rotor-wrap, .ad-v-door, .ad-v-portal, .ad-v-svg { transition: none !important; }
+}
